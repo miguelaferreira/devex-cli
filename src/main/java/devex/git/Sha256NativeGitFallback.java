@@ -37,7 +37,7 @@ class Sha256NativeGitFallback {
     /**
      * Clones with the git executable when JGit failed because the remote uses SHA-256.
      *
-     * @return the cloned repository, or the JGit failure when this fallback does not apply or does not succeed either
+     * @return the cloned repository, the JGit failure when this fallback does not apply, or git's own failure
      */
     Try<Git> clone(Throwable jgitFailure, GitRepository repository, String cloneDirectory, GitCloneProtocol cloneProtocol,
                    String httpsPassword, boolean cloneSubmodules) {
@@ -52,17 +52,17 @@ class Sha256NativeGitFallback {
         if (cloneSubmodules) {
             command.add("--recurse-submodules");
         }
-        command.addAll(List.of("--", url, directory.getPath()));
-        return Try.of(() -> run(command, directory.getAbsoluteFile().getParentFile(), url, httpsPassword, CLONE_TIMEOUT_MINUTES))
+        // The path is made absolute so that it means the same to git as it does to this process.
+        command.addAll(List.of("--", url, directory.getAbsolutePath()));
+        return Try.of(() -> run(command, null, url, httpsPassword, CLONE_TIMEOUT_MINUTES))
                   .mapTry(output -> Git.open(directory))
-                  .onFailure(jgitFailure::addSuppressed)
-                  .recoverWith(nativeFailure -> Try.failure(jgitFailure));
+                  .recoverWith(nativeFailure -> Try.failure(withCause(nativeFailure, jgitFailure)));
     }
 
     /**
      * Initializes submodules with the git executable when JGit failed on a clone that uses SHA-256.
      *
-     * @return the repository, or the JGit failure when this fallback does not apply or does not succeed either
+     * @return the repository, the JGit failure when this fallback does not apply, or git's own failure
      */
     Try<Git> initSubmodules(Throwable jgitFailure, GitRepository repository, String cloneDirectory, GitCloneProtocol cloneProtocol,
                             String httpsPassword) {
@@ -73,10 +73,15 @@ class Sha256NativeGitFallback {
         }
         log.debug("Clone at '{}' uses the SHA-256 object format, initializing its submodules with the git executable instead of JGit", directory);
         final List<String> command = List.of(GIT_EXECUTABLE, "submodule", "update", "--init", "--recursive");
-        return Try.of(() -> run(command, directory, url, httpsPassword, CLONE_TIMEOUT_MINUTES))
+        return Try.of(() -> run(command, directory.getAbsoluteFile(), url, httpsPassword, CLONE_TIMEOUT_MINUTES))
                   .mapTry(output -> Git.open(directory))
-                  .onFailure(jgitFailure::addSuppressed)
-                  .recoverWith(nativeFailure -> Try.failure(jgitFailure));
+                  .recoverWith(nativeFailure -> Try.failure(withCause(nativeFailure, jgitFailure)));
+    }
+
+    // Once git was tried, its failure is the one worth reporting; the JGit failure that led here is kept with it.
+    private Throwable withCause(Throwable nativeFailure, Throwable jgitFailure) {
+        nativeFailure.addSuppressed(jgitFailure);
+        return nativeFailure;
     }
 
     private String cloneUrl(GitRepository repository, GitCloneProtocol cloneProtocol) {
