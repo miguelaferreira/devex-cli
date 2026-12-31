@@ -111,6 +111,7 @@ public class GitService {
 
     public static final String HTTPS_USERNAME = "git";
 
+    private final Sha256NativeGitFallback sha256Fallback = new Sha256NativeGitFallback(); // SHA-256 fallback
     private GitCloneProtocol cloneProtocol = GitCloneProtocol.SSH;
     private String httpsPassword = "";
 
@@ -154,12 +155,14 @@ public class GitService {
     private Try<Git> tryClone(final GitRepository repository, final String cloneDirectory, final boolean cloneSubmodules) {
         String repositoryName = repository.getName();
         return Try.of(() -> clone(repository, cloneDirectory, cloneSubmodules))
+                  .recoverWith(t -> sha256Fallback.clone(t, repository, cloneDirectory, cloneProtocol, httpsPassword, cloneSubmodules)) // SHA-256 fallback
                   .onSuccess(gitRepo -> log.trace("Cloned repository '{}' to '{}'", repositoryName, getDirectory(gitRepo)))
                   .onFailure(t -> logFailedClone(repositoryName, t));
     }
 
     private Try<Git> tryInitSubmodules(GitRepository repository, String cloneDirectory) {
         return Try.of(() -> initSubmodules(repository, cloneDirectory))
+                  .recoverWith(t -> sha256Fallback.initSubmodules(t, repository, cloneDirectory, cloneProtocol, httpsPassword)) // SHA-256 fallback
                   .onSuccess(gitRepo -> log.trace("Initialized submodules of git repository at '{}'", getDirectory(gitRepo)))
                   .onFailure(t2 -> logFailedSubmoduleInit(repository.getName(), t2));
     }
