@@ -65,6 +65,15 @@ public interface GitlabClient {
             @QueryValue int page
     );
 
+    // Lists the projects in the personal namespace of the user with the given id or username;
+    // private ones are only returned to that user's token.
+    @Get("/users/{id}/projects{?per_page,page}")
+    Flux<HttpResponse<List<GitlabProject>>> userProjects(
+            @PathVariable String id,
+            @QueryValue(value = "per_page") int perPage,
+            @QueryValue int page
+    );
+
     @Get("/version")
     GitlabVersion version();
 }

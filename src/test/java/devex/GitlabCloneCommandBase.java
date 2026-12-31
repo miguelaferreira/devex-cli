@@ -1,5 +1,6 @@
 package devex;
 
+import devex.gitlab.GitlabService;
 import io.micronaut.context.ApplicationContext;
 import io.micronaut.context.env.Environment;
 import org.assertj.core.api.AbstractFileAssert;
@@ -21,6 +22,7 @@ public class GitlabCloneCommandBase extends TestBase {
     public static final int TEST_OUTPUT_ARRAY_SIZE = 4096000;
     public static final Map<String, Object> NO_TOKEN_CONTEXT_PROPERTIES = Map.of("gitlab.token", "");
     public static final String PUBLIC_SUB_GROUP_FULL_PATH = "gitlab-clone-example/sub-group-2/sub-group-3";
+    public static final String UNKNOWN_GROUP_OR_USER = "devex-cli-no-such-group-or-user";
 
     public ByteArrayOutputStream redirectOutput() {
         ByteArrayOutputStream baos = new ByteArrayOutputStream(TEST_OUTPUT_ARRAY_SIZE);
@@ -81,6 +83,10 @@ public class GitlabCloneCommandBase extends TestBase {
 
     public AbstractStringAssert<?> assertLogsTraceWhenGroupNotFound(AbstractStringAssert<?> testAssert, String groupName) {
         return testAssert.contains(String.format("Could not find group '%s': Group not found", groupName));
+    }
+
+    public AbstractStringAssert<?> assertLogsTraceWhenUserNotFound(AbstractStringAssert<?> testAssert, String username) {
+        return testAssert.contains(String.format("Could not find user '%s': %s", username, GitlabService.USER_NOT_FOUND));
     }
 
     public void assertCloneContentsPublicGroup(File cloneDirectory, boolean withSubmodules) {

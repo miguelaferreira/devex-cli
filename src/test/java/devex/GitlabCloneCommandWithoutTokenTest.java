@@ -1,6 +1,7 @@
 package devex;
 
 import ch.qos.logback.core.joran.spi.JoranException;
+import devex.gitlab.GitlabGroupSearchMode;
 import io.micronaut.context.ApplicationContext;
 import org.assertj.core.api.AbstractStringAssert;
 import org.junit.jupiter.api.BeforeAll;
@@ -8,9 +9,13 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 @Tag("ssh-integration")
 @EnabledIfEnvironmentVariable(named = "DEVEX_SSH_INTEGRATION_TESTS", matches = "true",
@@ -68,6 +73,22 @@ public class GitlabCloneCommandWithoutTokenTest extends GitlabCloneCommandBase {
             assertLogsDebug(baos.toString(), PUBLIC_GROUP_ID, PUBLIC_GROUP_NAME)
                     .contains(String.format("Looking for group identified by: %s", PUBLIC_GROUP_ID));
             assertCloneContentsPublicGroup(cloneDirectory, true);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(GitlabGroupSearchMode.class)
+    public void run_unknownGroup_fallsBackToUser_verbose(GitlabGroupSearchMode searchMode) {
+        ByteArrayOutputStream baos = redirectOutput();
+
+        try (ApplicationContext ctx = buildApplicationContext(NO_TOKEN_CONTEXT_PROPERTIES)) {
+            String[] args = new String[]{"gitlab", "clone", "-v", "-m", searchMode.name(), UNKNOWN_GROUP_OR_USER, cloneDirectory.toPath().toString()};
+            DevexCommand.execute(ctx, args);
+
+            final AbstractStringAssert<?> testAssert = assertThat(baos.toString());
+            assertLogsTraceWhenGroupNotFound(testAssert, UNKNOWN_GROUP_OR_USER);
+            assertLogsTraceWhenUserNotFound(testAssert, UNKNOWN_GROUP_OR_USER);
+            assertNotCloned(cloneDirectory);
         }
     }
 

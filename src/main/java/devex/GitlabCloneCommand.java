@@ -26,6 +26,7 @@ import jakarta.inject.Inject;
         aliases = "cl",
         header = {
                 "Clone an entire GitLab group with all sub-groups and repositories.",
+                "When no group matches, clone all repositories of the GitLab user with that username or id, whatever the search mode.",
                 "While cloning initialize project git sub-modules if option @|bold,underline -r|@ is provided.",
                 "When a project is already cloned, tries to initialize git sub-modules if option @|bold,underline -r|@ is provided."
         }
@@ -52,7 +53,7 @@ public class GitlabCloneCommand implements Runnable {
     @CommandLine.Option(
             order = 2,
             names = {"-m", "--search-mode"},
-            description = "Chose how the group is searched for. Groups can be searched by name or full path. Valid values: ${COMPLETION-CANDIDATES}.",
+            description = "Chose how the group is searched for. Groups can be searched by name or full path. When no group matches, a user is searched for by username or id. Valid values: ${COMPLETION-CANDIDATES}.",
             defaultValue = "NAME",
             showDefaultValue = CommandLine.Help.Visibility.ALWAYS
     )
@@ -61,7 +62,7 @@ public class GitlabCloneCommand implements Runnable {
     @CommandLine.Parameters(
             index = "0",
             paramLabel = "GROUP",
-            description = "The GitLab group to clone."
+            description = "The GitLab group (or user) to clone."
     )
     private String gitlabGroup;
 
@@ -98,23 +99,35 @@ public class GitlabCloneCommand implements Runnable {
         log.info("Cloning group '{}'", gitlabGroup);
 
         final Either<String, GitlabGroup> maybeGroup = gitlabService.findGroupBy(gitlabGroup, searchMode);
-        if (maybeGroup.isLeft()) {
-            log.info("Could not find group '{}': {}", gitlabGroup, maybeGroup.getLeft());
+        if (maybeGroup.isRight()) {
+            final GitlabGroup group = maybeGroup.get();
+            log.debug("Found group = {}", group);
+            cloneProjects(gitlabService.getGitlabGroupProjects(group));
             return;
         }
 
-        final GitlabGroup group = maybeGroup.get();
-        log.debug("Found group = {}", group);
+        log.info("Could not find group '{}': {}", gitlabGroup, maybeGroup.getLeft());
 
+        // A user's namespace is not a group: fall back to looking for a user instead.
+        final Either<String, Flux<GitlabProject>> maybeUserProjects = gitlabService.findUserProjects(gitlabGroup);
+        if (maybeUserProjects.isLeft()) {
+            log.info("Could not find user '{}': {}", gitlabGroup, maybeUserProjects.getLeft());
+            return;
+        }
+
+        log.info("Cloning projects of user '{}'", gitlabGroup);
+        cloneProjects(maybeUserProjects.get());
+    }
+
+    private void cloneProjects(Flux<GitlabProject> projects) {
         final Flux<Tuple2<GitlabProject, Either<Throwable, Git>>> clonedProjects =
-                gitlabService.getGitlabGroupProjects(group)
-                             .map(project -> Tuple.of(project, buildGitRepository(project)))
-                             .map(tuple -> tuple.map2(
-                                             repository -> recurseSubmodules
-                                                     ? gitService.cloneOrInitSubmodules(repository, localPath)
-                                                     : gitService.clone(repository, localPath)
-                                     )
-                             );
+                projects.map(project -> Tuple.of(project, buildGitRepository(project)))
+                        .map(tuple -> tuple.map2(
+                                        repository -> recurseSubmodules
+                                                ? gitService.cloneOrInitSubmodules(repository, localPath)
+                                                : gitService.clone(repository, localPath)
+                                )
+                        );
 
         clonedProjects.toIterable()
                       .forEach(tuple -> {
