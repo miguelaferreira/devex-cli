@@ -25,6 +25,7 @@ public class GitlabService {
             response -> response.getHeaders().get(RESPONSE_HEADER_NEXT_PAGE);
     private static final String GROUP_DESCENDANTS_VERSION = "13.5";
     private static final String GROUP_NOT_FOUND = "Group not found";
+    public static final String USER_NOT_FOUND = "User not found";
     private final GitlabClient client;
     private final String gitlabUrl;
 
@@ -74,6 +75,30 @@ public class GitlabService {
             log.warn("Unexpected status {} fetching GitLab group {}: {}, ", status.getCode(), id, status.getReason());
             return Either.left(e.getMessage());
         }
+    }
+
+    /**
+     * Finds the projects in the personal namespace of a user, given the user's username or id.
+     * Unlike the user details, these can be listed without a token, so this is also how the user is looked up.
+     */
+    public Either<String, Flux<GitlabProject>> findUserProjects(String usernameOrId) {
+        log.debug("Looking for user with username or id: {}", usernameOrId);
+        try {
+            // An unknown user comes back as a 404, which the client reports as an error or as no response at all.
+            if (client.userProjects(usernameOrId, 1, 1).blockFirst() == null) {
+                return Either.left(USER_NOT_FOUND);
+            }
+        } catch (HttpClientResponseException e) {
+            final HttpStatus status = e.getStatus();
+            if (status.equals(HttpStatus.NOT_FOUND)) {
+                return Either.left(USER_NOT_FOUND);
+            }
+            log.warn("Unexpected status {} fetching projects of GitLab user {}: {}, ", status.getCode(), usernameOrId, status.getReason());
+            return Either.left(e.getMessage());
+        }
+        log.debug("Searching for projects of user '{}'", usernameOrId);
+        final Function<Integer, Flux<HttpResponse<List<GitlabProject>>>> apiCall = pageIndex -> client.userProjects(usernameOrId, MAX_ELEMENTS_PER_PAGE, pageIndex);
+        return Either.right(paginatedApiCall(apiCall, NEXT_PAGE_EXTRACTOR_FUNCTION));
     }
 
     public Flux<GitlabProject> getGitlabGroupProjects(GitlabGroup group) {

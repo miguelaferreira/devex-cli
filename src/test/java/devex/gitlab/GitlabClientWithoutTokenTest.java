@@ -9,6 +9,8 @@ import io.micronaut.http.client.exceptions.HttpClientResponseException;
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest;
 import reactor.core.publisher.Flux;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import jakarta.inject.Inject;
 import java.util.List;
@@ -26,6 +28,9 @@ class GitlabClientWithoutTokenTest extends TestBase {
     public static final String PUBLIC_GROUP_ID = "11961707";
     public static final String PRIVATE_GROUP_NAME = "gitlab-clone-example-private";
     public static final String PUBLIC_GROUP_NAME = "gitlab-clone-example";
+    public static final String USERNAME = "miguelaferreira";
+    public static final String USER_ID = "627603";
+    public static final String USER_NAMESPACE_PREFIX = USERNAME + "/";
 
     @Inject
     private GitlabClient client;
@@ -125,6 +130,20 @@ class GitlabClientWithoutTokenTest extends TestBase {
         } catch (HttpClientResponseException e) {
             assertThat(e.getStatus().getCode()).isEqualTo(404);
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {USERNAME, USER_ID})
+    void userProjects_publicProjects(String usernameOrId) {
+        final Flux<HttpResponse<List<GitlabProject>>> projects = client.userProjects(usernameOrId, 10, 1);
+
+        final HttpResponse<List<GitlabProject>> response = projects.blockFirst();
+        assertThat(response).isNotNull();
+        assertThat(response.getStatus().getCode()).isEqualTo(HttpStatus.OK.getCode());
+        assertThat(response.getBody()).isNotEmpty();
+        assertThat(response.getBody().get())
+                .isNotEmpty()
+                .allSatisfy(project -> assertThat(project.getPathWithNamespace()).startsWith(USER_NAMESPACE_PREFIX));
     }
 
     @Test
