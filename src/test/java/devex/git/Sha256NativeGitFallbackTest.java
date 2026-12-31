@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -27,6 +28,7 @@ class Sha256NativeGitFallbackTest extends TestBase {
     private static final String TRACKED_FILE = "README.md";
     private static final String SHA1_OBJECT_FORMAT = "sha1";
     private static final String FILE_URL_PREFIX = "file://";
+    private static final String READ_ONLY_DIRECTORY = "read-only";
 
     @TempDir
     File originDirectory;
@@ -49,6 +51,36 @@ class Sha256NativeGitFallbackTest extends TestBase {
         VavrAssertions.assertThat(result).isRight();
         assertThat(new File(cloneDirectory, REPOSITORY_PATH)).isDirectoryContaining("glob:**/" + TRACKED_FILE);
         assertThat(objectFormatOf(result.get())).isEqualTo(Sha256NativeGitFallback.SHA256_OBJECT_FORMAT);
+    }
+
+    @Test
+    void clone_sha256Repository_intoRelativeDirectory_isClonedThere() throws Exception {
+        final GitRepository repository = aRepositoryWithObjectFormat(Sha256NativeGitFallback.SHA256_OBJECT_FORMAT);
+        final String relativeCloneDirectory = Path.of("").toAbsolutePath().relativize(cloneDirectory.toPath().toRealPath()).toString();
+
+        final Either<Throwable, Git> result = gitService.clone(repository, relativeCloneDirectory);
+
+        VavrAssertions.assertThat(result).isRight();
+        assertThat(new File(cloneDirectory, REPOSITORY_PATH)).isDirectoryContaining("glob:**/" + TRACKED_FILE);
+    }
+
+    @Test
+    void clone_sha256Repository_gitExecutableFails_reportsItsFailure() throws Exception {
+        final GitRepository repository = aRepositoryWithObjectFormat(Sha256NativeGitFallback.SHA256_OBJECT_FORMAT);
+        final File readOnlyDirectory = new File(cloneDirectory, READ_ONLY_DIRECTORY);
+        assertThat(readOnlyDirectory.mkdir() && readOnlyDirectory.setWritable(false)).as("a read-only clone directory is set up").isTrue();
+
+        final Either<Throwable, Git> result;
+        try {
+            result = gitService.clone(repository, readOnlyDirectory.getPath());
+        } finally {
+            assertThat(readOnlyDirectory.setWritable(true)).as("the clone directory is writable again for clean up").isTrue();
+        }
+
+        VavrAssertions.assertThat(result).isLeft();
+        assertThat(result.getLeft()).isInstanceOf(IOException.class)
+                                    .hasMessageContaining(Sha256NativeGitFallback.GIT_EXECUTABLE);
+        assertThat(result.getLeft().getSuppressed()).as("the JGit failure that led to the fallback is kept").isNotEmpty();
     }
 
     @Test
